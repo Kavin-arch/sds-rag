@@ -14,6 +14,10 @@ chroma_db/     Existing local Chroma database
 
 The existing `sds/` PDFs and `chroma_db/` database remain at the project root. The backend uses paths anchored to the project directory, so it can be started from the root or `backend/`.
 
+## Accounts and local storage
+
+Create an account from the sign-in screen the first time you open the app. Passwords are hashed with Argon2 and login sessions use HttpOnly cookies. Accounts and sessions are stored in `chroma_db/auth.sqlite3`; Docker already mounts this directory persistently. The SDS collection is a shared local workspace for signed-in accounts. Set `AUTH_COOKIE_SECURE=true` when serving over HTTPS; leave it false for local HTTP development.
+
 ## Run locally
 
 1. Copy `.env.example` to `.env`. Install Ollama and pull the local answer and embedding models:

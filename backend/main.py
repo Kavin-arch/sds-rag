@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import sqlite3
 from contextlib import closing
 import tempfile
@@ -15,11 +16,12 @@ from typing import Any, Literal
 
 import chromadb
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+from pwdlib import PasswordHash
 
 from chunk_sds import chunk_sds
 from citation_guard import citations_reference_sources
@@ -73,7 +75,134 @@ collection = db_client.get_or_create_collection(
 UPLOAD_DIR = PROJECT_ROOT / "sds"
 UPLOAD_DIR.mkdir(exist_ok=True)
 LEXICAL_DB_PATH = PROJECT_ROOT / "chroma_db" / "lexical_search.sqlite3"
+AUTH_DB_PATH = PROJECT_ROOT / "chroma_db" / "auth.sqlite3"
+SESSION_COOKIE = "sds_session"
+SESSION_TTL_SECONDS = 14 * 24 * 60 * 60
+password_hash = PasswordHash.recommended()
 app = FastAPI(title="SDS Intelligence", version="2.0.0")
+
+
+def _auth_connection() -> sqlite3.Connection:
+    AUTH_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(AUTH_DB_PATH, timeout=30)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def _init_auth_db() -> None:
+    with closing(_auth_connection()) as connection:
+        connection.executescript("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);
+        """)
+
+
+_init_auth_db()
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+
+
+def _session_user(token: str | None) -> sqlite3.Row | None:
+    if not token:
+        return None
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with closing(_auth_connection()) as connection:
+        return connection.execute(
+            "SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id "
+            "WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
+            (token_hash, int(time.time())),
+        ).fetchone()
+
+
+@app.middleware("http")
+async def require_session(request: Request, call_next):
+    path = request.url.path
+    public_paths = {"/", "/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/docs", "/redoc", "/openapi.json"}
+    if path not in public_paths and _session_user(request.cookies.get(SESSION_COOKIE)) is None:
+        return JSONResponse(status_code=401, content={"detail": "Please sign in to continue."})
+    return await call_next(request)
+
+
+@app.post("/auth/register", status_code=201)
+def register(credentials: Credentials):
+    email = credentials.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    now = int(time.time())
+    try:
+        with closing(_auth_connection()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    "INSERT INTO users(email, password_hash, created_at) VALUES (?, ?, ?)",
+                    (email, password_hash.hash(credentials.password), now),
+                )
+                user_id = cursor.lastrowid
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
+    return _create_session_response(user_id, email)
+
+
+@app.post("/auth/login")
+def login(credentials: Credentials):
+    email = credentials.email.strip().lower()
+    with closing(_auth_connection()) as connection:
+        user = connection.execute("SELECT id, email, password_hash FROM users WHERE email = ?", (email,)).fetchone()
+    if user is None or not password_hash.verify(credentials.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+    return _create_session_response(user["id"], user["email"])
+
+
+def _create_session_response(user_id: int, email: str):
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    with closing(_auth_connection()) as connection:
+        with connection:
+            connection.execute(
+                "INSERT INTO sessions(token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+                (hashlib.sha256(token.encode("utf-8")).hexdigest(), user_id, now + SESSION_TTL_SECONDS, now),
+            )
+            connection.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+    response = JSONResponse({"id": user_id, "email": email})
+    response.set_cookie(
+        SESSION_COOKIE, token, max_age=SESSION_TTL_SECONDS, httponly=True,
+        secure=os.getenv("AUTH_COOKIE_SECURE", "false").lower() in {"1", "true", "yes"},
+        samesite="lax", path="/",
+    )
+    return response
+
+
+@app.get("/auth/me")
+def current_user(request: Request):
+    user = _session_user(request.cookies.get(SESSION_COOKIE))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    return {"id": user["id"], "email": user["email"]}
+
+
+@app.post("/auth/logout")
+def logout(request: Request):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        with closing(_auth_connection()) as connection:
+            with connection:
+                connection.execute("DELETE FROM sessions WHERE token_hash = ?", (hashlib.sha256(token.encode("utf-8")).hexdigest(),))
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax")
+    return response
 
 
 class ChatRequest(BaseModel):

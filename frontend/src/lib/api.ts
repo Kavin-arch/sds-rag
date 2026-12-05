@@ -26,10 +26,12 @@ export interface ChatResponse {
 
 export type ChatProvider = 'gemini' | 'qwen' | 'qwen3_235b' | 'deepseek_r1'
 
+export interface User { id: number; email: string }
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE}${path}`, init)
+    response = await fetch(`${API_BASE}${path}`, { ...init, credentials: 'include' })
   } catch {
     throw new Error('Could not reach the SDS service. Start the backend and try again.')
   }
@@ -47,6 +49,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  me: () => request<User>('/auth/me'),
+  login: (email: string, password: string) => request<User>('/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+  }),
+  register: (email: string, password: string) => request<User>('/auth/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+  }),
+  logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
   health: () => request<{ status: string; chunks_stored: number }>('/'),
   documents: () => request<{ documents: SdsDocument[]; total_sections: number }>('/documents'),
   chat: (question: string, documents?: string[], mode = 'hybrid', deep = false, provider: ChatProvider = 'gemini') => {

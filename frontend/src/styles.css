@@ -164,3 +164,25 @@ body, button, input, textarea, select { color: var(--ink); }
 @media(max-width:760px) { .document-actions { opacity: 1; } .welcome-wrap h1 { font-size: 29px; } .composer-region { width: calc(100% - 24px); } }
 @media(max-width:510px) { .suggestion-grid { grid-template-columns: 1fr; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; } }
+
+.auth-shell{min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 55%),var(--bg)}
+.auth-card{width:min(420px,100%);padding:34px 36px 25px;background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 70px #28243212}
+.auth-brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:750;letter-spacing:-.5px;color:var(--ink)}
+.auth-brand>div:last-child{display:flex;align-items:baseline;gap:1px}.auth-brand>div:last-child>span{color:var(--accent)}
+.auth-brand small{display:block;margin-left:8px;font:8px var(--mono);letter-spacing:.8px;color:var(--muted)}
+.auth-brand-mark{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent)}
+.auth-icon{width:44px;height:44px;display:grid;place-items:center;margin:36px auto 14px;border:1px solid var(--accent-border);border-radius:13px;background:var(--accent-soft);color:var(--accent)}
+.auth-eyebrow{text-align:center;color:var(--muted);font:8px var(--mono);letter-spacing:1px;margin:0 0 8px}
+.auth-card h1{text-align:center;font-size:24px;letter-spacing:-.7px;margin:0;color:var(--ink)}
+.auth-intro{text-align:center;color:var(--muted);font-size:12px;line-height:1.6;margin:9px 0 24px}
+.auth-form{display:grid;gap:15px}.auth-form>label{display:grid;gap:7px;font-size:11px;font-weight:600;color:var(--soft)}
+.auth-input{height:43px;display:flex;align-items:center;gap:9px;padding:0 11px;border:1px solid var(--line2);border-radius:8px;background:var(--bg);color:var(--muted);transition:border-color .15s,box-shadow .15s}
+.auth-input:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 13%,transparent)}
+.auth-input input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:var(--ink);font-size:12px}.auth-input input::placeholder{color:var(--muted)}
+.auth-submit{height:43px;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:3px;border:0;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:650;cursor:pointer}.auth-submit:hover:not(:disabled){background:var(--accent-hover)}.auth-submit:disabled{opacity:.65;cursor:wait}
+.auth-error{padding:9px 10px;border:1px solid var(--line2);border-radius:7px;background:var(--danger-soft);color:var(--danger);font-size:11px;line-height:1.5}
+.auth-switch{text-align:center;margin:18px 0 22px;color:var(--muted);font-size:11px}.auth-switch button{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;font-weight:650;cursor:pointer}.auth-switch button:hover{text-decoration:underline}
+.auth-privacy{display:flex;align-items:flex-start;gap:8px;padding-top:15px;border-top:1px solid var(--line);color:var(--muted);font-size:9px;line-height:1.55}.auth-privacy svg{flex:none;color:var(--green)}
+.auth-loading{height:280px;display:flex;align-items:center;justify-content:center;gap:9px;color:var(--muted);font-size:12px}
+.account-button{height:30px;display:flex;align-items:center;gap:6px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--soft);font-size:10px;cursor:pointer}.account-button:hover{border-color:var(--accent-border);color:var(--accent)}
+@media(max-width:510px){.auth-card{padding:27px 22px 21px}.auth-brand small{font-size:7px}.account-button span{display:none}.account-button{width:30px;justify-content:center;padding:0}}
