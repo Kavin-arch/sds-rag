@@ -33,3 +33,6 @@ declare module 'lucide-react' {
   export const X: ComponentType<IconProps>
   export const Zap: ComponentType<IconProps>
 }
+  export const LogOut: ComponentType<IconProps>
+  export const LockKeyhole: ComponentType<IconProps>
+  export const Mail: ComponentType<IconProps>
