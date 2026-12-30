@@ -105,3 +105,29 @@ Install the development requirements and run the focused parser and citation che
 python -m pip install -r backend\requirements-dev.txt
 python -m pytest backend\tests
 ```
+
+## Evaluate retrieval quality
+
+Keep a small, version-controlled set of representative questions with the SDS
+filenames and GHS sections that should answer them. The benchmark measures
+section hit rate and mean reciprocal rank (MRR) without calling a generation
+model. Example dataset:
+
+```json
+[
+  {"question": "What PPE is required?", "documents": ["solvent.pdf"], "expected_sections": [8]},
+  {"question": "What are the first aid measures?", "expected_sections": [4]}
+]
+```
+
+Run it against the currently configured Chroma collection and embedding
+provider:
+
+```powershell
+python backend\evaluate_retrieval.py backend\evaluation\questions.json --mode hybrid --k 8
+```
+
+The checked-in example dataset is a template: replace its placeholder filename
+with a local PDF name first. Keep the source PDFs available locally and indexed
+before running the benchmark. The report includes per-question retrieved
+sections, hit rate, and MRR.

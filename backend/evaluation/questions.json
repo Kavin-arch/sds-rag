@@ -1,0 +1,17 @@
+[
+  {
+    "question": "What personal protective equipment is required?",
+    "documents": ["replace-with-your-sds.pdf"],
+    "expected_sections": [8]
+  },
+  {
+    "question": "What first aid measures are recommended?",
+    "documents": ["replace-with-your-sds.pdf"],
+    "expected_sections": [4]
+  },
+  {
+    "question": "How should accidental releases be handled?",
+    "documents": ["replace-with-your-sds.pdf"],
+    "expected_sections": [6]
+  }
+]

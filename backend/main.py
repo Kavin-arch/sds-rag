@@ -335,7 +335,7 @@ def _chunk_id(chunk: dict[str, Any]) -> str:
 
 
 def store_chunks(chunks: list[dict[str, Any]]) -> int:
-    """Upsert passages, then remove stale passages for the same source PDF."""
+    """Upsert passages and keep the lexical sidecar recoverable on partial failure."""
     if not chunks:
         return 0
     ids, documents, metadatas = [], [], []
@@ -356,13 +356,21 @@ def store_chunks(chunks: list[dict[str, Any]]) -> int:
         for metadata, text in zip(metadatas, documents)
     ]
     embeddings = embed_texts(embedding_inputs, task_type="RETRIEVAL_DOCUMENT")
-    collection.upsert(ids=ids, embeddings=embeddings, documents=documents, metadatas=metadatas)
-    current = collection.get(where={"document": chunks[0]["document"]}, include=["metadatas"])
-    stale_ids = [item_id for item_id in current["ids"] if item_id not in set(ids)]
-    if stale_ids:
-        collection.delete(ids=stale_ids)
-        _delete_lexical_rows(stale_ids)
-    _replace_lexical_rows(ids, [chunks[0]["document"]] * len(ids), documents)
+    document_name = chunks[0]["document"]
+    # Prepare lexical rows before deleting/upserting vector data. If SQLite fails,
+    # the existing searchable collection remains intact.
+    _replace_lexical_rows(ids, [document_name] * len(ids), documents)
+    try:
+        collection.upsert(ids=ids, embeddings=embeddings, documents=documents, metadatas=metadatas)
+        current = collection.get(where={"document": document_name}, include=["metadatas"])
+        stale_ids = [item_id for item_id in current["ids"] if item_id not in set(ids)]
+        if stale_ids:
+            collection.delete(ids=stale_ids)
+    except Exception:
+        # Rebuild the sidecar from Chroma, the canonical store, after a failed write.
+        _ensure_lexical_index(force=True)
+        raise
+    _ensure_lexical_index(force=True)
     return len(chunks)
 
 
@@ -423,11 +431,11 @@ def _search_lexical(question: str, documents: list[str] | None = None) -> list[t
     return [(str(item_id), float(score)) for item_id, score in rows]
 
 
-def _ensure_lexical_index() -> None:
+def _ensure_lexical_index(force: bool = False) -> None:
     """Build or repair the sidecar FTS index once at startup after a migration."""
     with closing(_lexical_connection()) as connection:
         indexed_count = connection.execute("SELECT count(*) FROM passages_fts").fetchone()[0]
-    if indexed_count == collection.count():
+    if not force and indexed_count == collection.count():
         return
     existing = collection.get(include=["documents", "metadatas"])
     with closing(_lexical_connection()) as connection:
@@ -651,7 +659,6 @@ def upload_sds(file: UploadFile = File(...)):
         # The staging filename is temporary; persist the actual source name in Chroma metadata.
         for chunk in chunks:
             chunk["document"] = safe_filename
-        stored = store_chunks(chunks)
         # Re-uploading an unchanged PDF should not replace an existing file.
         # Windows can reject os.replace when that PDF is open in a viewer.
         if dest_path.is_file() and dest_path.read_bytes() == contents:
@@ -663,6 +670,7 @@ def upload_sds(file: UploadFile = File(...)):
                 raise RuntimeError(
                     f"Windows couldn't replace '{safe_filename}'. Close the PDF in any viewer or Explorer preview and try again."
                 ) from exc
+        stored = store_chunks(chunks)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
@@ -771,7 +779,10 @@ Question: {question}"""
             "reranking": f"{'Reciprocal rank fusion (semantic + BM25 keyword)' if mode == 'hybrid' else 'Cosine similarity ranking' if mode == 'dense' else 'BM25 keyword ranking'}; {len(queries)} local query formulation(s); adjacent section context expansion; {'deep retrieval, up to 16 passages' if request.deep else 'up to 8 passages'}; no model reranker",
         }}
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"The SDS answer service failed: {exc}") from exc
+        # Provider exception bodies can include request or document data. Keep
+        # details in server logs and return a stable message to the browser.
+        print(f"SDS chat failure ({type(exc).__name__}): {exc}")
+        raise HTTPException(status_code=502, detail="The SDS answer service failed. Check the backend logs and provider settings, then try again.") from exc
 
 
 @app.get("/summary/{document}")
