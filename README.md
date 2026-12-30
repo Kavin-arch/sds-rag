@@ -1,133 +1,125 @@
 # SDS Intelligence
 
-A local-first Safety Data Sheet workspace: upload SDS PDFs, browse your indexed library, and ask questions grounded in the document sections stored in Chroma. By default, embeddings and answer generation use Ollama on your computer.
+A local-first workspace for searching Safety Data Sheets (SDS). Upload PDFs, search indexed documents, and ask questions grounded in page-aware passages from your library.
 
-## Project layout
+By default, embeddings and answer generation use [Ollama](https://ollama.com/) on your computer. Gemini embeddings and hosted OpenRouter answer models are optional.
 
-```text
-backend/       FastAPI app, SDS parser, and indexing CLI
-frontend/      React + TypeScript + Vite application
-sds/           Source PDFs and uploaded PDFs
-chroma_db/     Existing local Chroma database
-.env           Local model and optional provider settings (never commit this file)
+> **Safety notice:** This project is an information retrieval aid, not a replacement for the original SDS, site procedures, or qualified safety advice. Verify safety-critical details in the source document before acting.
+
+## Features
+
+- Upload and index selectable-text SDS PDFs; inspect detected sections and page ranges.
+- Search with dense, sparse (BM25), or hybrid retrieval.
+- Review cited passages and open an uploaded PDF at the cited page.
+- Compare selected SDS documents and reindex or remove library entries.
+- Run locally with Ollama or configure optional hosted providers.
+
+## Quick start
+
+### Requirements
+
+- Python 3.11 or newer
+- Node.js 20 or newer
+- [Ollama](https://ollama.com/download) for the default local embedding and answer models
+
+Copy `.env.example` to `.env` and pull the configured models:
+
+```powershell
+Copy-Item .env.example .env
+ollama pull embeddinggemma
+ollama pull qwen2.5-coder:7b
 ```
 
-The existing `sds/` PDFs and `chroma_db/` database remain at the project root. The backend uses paths anchored to the project directory, so it can be started from the root or `backend/`.
+Install and start the backend from the repository root:
 
-## Accounts and local storage
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+python -m uvicorn main:app --app-dir backend --reload
+```
 
-Create an account from the sign-in screen the first time you open the app. Passwords are hashed with Argon2 and login sessions use HttpOnly cookies. Accounts and sessions are stored in `chroma_db/auth.sqlite3`; Docker already mounts this directory persistently. The SDS collection is a shared local workspace for signed-in accounts. Set `AUTH_COOKIE_SECURE=true` when serving over HTTPS; leave it false for local HTTP development.
+In another terminal, start the frontend:
 
-## Run locally
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
 
-1. Copy `.env.example` to `.env`. Install Ollama and pull the local answer and embedding models:
-
-   ```powershell
-   ollama pull embeddinggemma
-   ollama pull qwen2.5-coder:7b
-   ```
-
-   Local query expansion is off by default to avoid an extra model call for every question. Set `ENABLE_QUERY_EXPANSION=true` to try it. Ollama keeps a model loaded for up to 5 minutes by default (`OLLAMA_KEEP_ALIVE`), reducing reloads while limiting idle memory use. Gemini remains an optional embedding and answer provider; add `GEMINI_API_KEY` and set `EMBEDDING_PROVIDER=gemini` to use it for indexing and semantic retrieval.
-
-2. Install backend requirements and start FastAPI from the project root:
-
-   ```powershell
-   .\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-   .\venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --reload
-   ```
-
-   The API is at `http://127.0.0.1:8000`; its interactive docs are at `/docs`.
-
-3. Ollama must stay running while you index and query documents. Set `OLLAMA_BASE_URL` if it listens on a different address. When using Docker, the backend connects to the host Ollama service through `host.docker.internal`.
-
-4. Optional hosted open-weight answer models are available through OpenRouter. Add an OpenRouter API key to `.env` as `OPENROUTER_API_KEY=...`; no model weights are downloaded or run on this computer. The model selector includes [Qwen3 235B A22B Instruct 2507](https://openrouter.ai/qwen/qwen3-235b-a22b-2507) and [DeepSeek R1](https://openrouter.ai/deepseek/deepseek-r1). You can override their model IDs with `OPENROUTER_QWEN_MODEL` and `OPENROUTER_DEEPSEEK_MODEL`, or change `OPENROUTER_BASE_URL` to another compatible endpoint that serves those IDs.
-
-   These are large, general open-weight instruction/reasoning models; they are not fine-tuned on your SDS files. The RAG pipeline supplies retrieved SDS passages as context. A stronger generator can improve answer quality, but does not guarantee correctness. Hosted usage may incur provider charges. Hosted requests send the question and retrieved SDS passages to OpenRouter and its selected inference provider. Gemini and OpenRouter remain optional providers; local Ollama is the default answer provider in the app.
-
-5. In another terminal, install and start the frontend:
-
-   ```powershell
-   cd frontend
-   npm install
-   npm run dev
-   ```
-
-   Open the local URL printed by Vite. Its development proxy forwards `/api` requests to FastAPI. For a separately hosted API, set `VITE_API_URL` to its base URL (including any prefix) before building.
-
-## Run with Docker
-
-1. Copy `.env.example` to `.env`. Pull the configured Ollama models on the host. Add `OPENROUTER_API_KEY` only if you want hosted answer-model choices.
-2. From the project root, run:
-
-   ```powershell
-   docker compose up --build
-   ```
-
-3. Open `http://localhost:8080`. Both the web app and API are bound to localhost by default.
-
-Compose mounts `sds/` and `chroma_db/` from the project into the backend container, so uploaded PDFs and the local index persist on your computer. Keep `.env` private; it is excluded from Git.
-The backend container connects to an Ollama service on the host through `host.docker.internal`; set `OLLAMA_BASE_URL` in `.env` if needed. Pull both configured Ollama models on the host before indexing or asking questions.
-OpenRouter is called directly by the backend container; hosted model keys remain server-side and are never sent to the browser.
-
-The source library supports reindexing and removing documents. For PDFs uploaded through the app, citations can open the original PDF at the cited page. The welcome screen includes a comparison action that requires at least two selected SDS documents.
-
-## Index PDFs from the CLI
-
-From the project root, for example:
+Open the local URL printed by Vite. The development server proxies API requests to `http://127.0.0.1:8000`. Create an account on first use. Add PDFs in the app, or index local files with:
 
 ```powershell
 python backend\embed_and_store.py sds\
 ```
 
-The frontend library lists documents represented in Chroma; PDFs in `sds/` are not automatically indexed on startup.
+The API docs are at `http://127.0.0.1:8000/docs`.
 
-## Rebuild the passage index
+### Docker
 
-The current pipeline uses model-specific collections with overlapping passages and page metadata. Embeddings from different providers or models are kept separate. After switching embedding providers or models, reindex the PDFs into the selected collection. Existing Gemini-indexed documents remain in their original collection until reindexed with the local model:
-
-```powershell
-python backend\embed_and_store.py sds\
-```
-
-The same command can be run in Docker after starting Compose and ensuring Ollama is available:
+With Docker Compose and Ollama running on the host:
 
 ```powershell
-docker compose exec backend python backend/embed_and_store.py /app/sds
+Copy-Item .env.example .env
+docker compose up --build
 ```
 
-Reindexing updates passages for PDFs with the same filename and removes stale passages after successful embedding. Scanned PDFs need OCR before upload; the parser reports when no selectable text is available.
+Open `http://localhost:8080`. Compose binds the app to localhost and persists PDFs and databases under `sds/` and `chroma_db/`.
 
-## Run backend checks
+## Configuration
 
-Install the development requirements and run the focused parser and citation checks:
+Settings are read from the root `.env` file. See [`.env.example`](.env.example) for all options.
+
+| Setting | Purpose |
+| --- | --- |
+| `EMBEDDING_PROVIDER` | `ollama` (default) or `gemini` for indexing and semantic retrieval |
+| `OLLAMA_BASE_URL` | Ollama API address; Compose defaults to `host.docker.internal` |
+| `OLLAMA_EMBED_MODEL` | Local embedding model (default `embeddinggemma`) |
+| `OLLAMA_MODEL` | Local answer and optional query expansion model |
+| `ENABLE_QUERY_EXPANSION` | Enable local query reformulations; adds an Ollama call per question |
+| `GEMINI_API_KEY` | Required for Gemini embedding or answer options |
+| `OPENROUTER_API_KEY` | Enables hosted Qwen3 and DeepSeek answer options |
+| `AUTH_COOKIE_SECURE` | Set `true` when serving over HTTPS |
+
+Changing embedding provider or model requires reindexing PDFs into the matching collection. Hosted inference can incur charges and sends the question plus retrieved SDS passages to the selected provider.
+
+## Data and privacy
+
+Uploaded PDFs and Chroma data are stored locally under `sds/` and `chroma_db/`. Account and session records are in `chroma_db/auth.sqlite3`; passwords are hashed and the session cookie is HttpOnly. Accounts share the local SDS library. Do not expose the service to untrusted networks without reviewing its authentication and deployment model. Keep `.env` private and back up local data directories if needed.
+
+Scanned PDFs need OCR before indexing. The parser requires selectable text and recognizable GHS section headings.
+
+## Development
+
+Run backend tests:
 
 ```powershell
 python -m pip install -r backend\requirements-dev.txt
 python -m pytest backend\tests
 ```
 
-## Evaluate retrieval quality
+Build-check the frontend:
 
-Keep a small, version-controlled set of representative questions with the SDS
-filenames and GHS sections that should answer them. The benchmark measures
-section hit rate and mean reciprocal rank (MRR) without calling a generation
-model. Example dataset:
-
-```json
-[
-  {"question": "What PPE is required?", "documents": ["solvent.pdf"], "expected_sections": [8]},
-  {"question": "What are the first aid measures?", "expected_sections": [4]}
-]
+```powershell
+cd frontend
+npm ci
+npm run build
 ```
 
-Run it against the currently configured Chroma collection and embedding
-provider:
+### Retrieval evaluation
+
+Use `backend/evaluation/questions.json` as a template. Replace the placeholder filename with an indexed local PDF and edit the questions and expected GHS sections:
 
 ```powershell
 python backend\evaluate_retrieval.py backend\evaluation\questions.json --mode hybrid --k 8
 ```
 
-The checked-in example dataset is a template: replace its placeholder filename
-with a local PDF name first. Keep the source PDFs available locally and indexed
-before running the benchmark. The report includes per-question retrieved
-sections, hit rate, and MRR.
+The report includes section hit rate, mean reciprocal rank (MRR), and per-question results. It evaluates retrieval only and does not call an answer-generation model.
+
+## Contributing
+
+Bug reports and focused pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Never commit `.env`, API keys, private SDS files, or local databases.
+
+## License
+
+No license has been added yet. Until the repository owner chooses and publishes a license, reuse and redistribution are not granted by this repository.
